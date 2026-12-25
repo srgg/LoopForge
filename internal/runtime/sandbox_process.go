@@ -63,6 +63,9 @@ func controlledBaseEnvironment(base []string) []string {
 		"CODEBUDDY_INTERNET_ENVIRONMENT=",
 		"AGENTFLOW_GIT_TOKEN=",
 		"AGENTFLOW_PROJECT_CREDENTIAL_KEY=",
+		// The server needs it in its own environment to admit runners; its
+		// tasks must not see it, since the shared token registers a runner.
+		"AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN=",
 		"GH_TOKEN=",
 		"GITHUB_TOKEN=",
 		"AGENTFLOW_MCP_CONFIG=",

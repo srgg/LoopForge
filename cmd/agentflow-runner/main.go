@@ -39,7 +39,7 @@ func main() {
 	labels := flag.String("labels", "", "comma-separated runner labels")
 	reuseSandbox := flag.Bool("reuse-run-sandbox", true, "run all nodes of a run in one sandbox per definition instead of one per task")
 	flag.Parse()
-	loadDotEnv()
+	bootstrapToken, inheritedToken := startupToken(*token)
 
 	workspaceRoot := strings.TrimSpace(os.Getenv("AGENTFLOW_RUNNER_WORKSPACE"))
 	if strings.TrimSpace(*workspace) != "" {
@@ -47,7 +47,7 @@ func main() {
 	}
 	cfg := runner.Config{
 		ServerURL:              firstNonEmpty(*server, os.Getenv("AGENTFLOW_SERVER_URL")),
-		BootstrapToken:         firstNonEmpty(*token, os.Getenv("AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN")),
+		BootstrapToken:         bootstrapToken,
 		StatePath:              firstNonEmpty(*statePath, os.Getenv("AGENTFLOW_RUNNER_STATE_PATH")),
 		Name:                   firstNonEmpty(*name, os.Getenv("AGENTFLOW_RUNNER_NAME")),
 		DefaultWorkspaceRoot:   workspaceRoot,
@@ -75,7 +75,7 @@ func main() {
 			log.Fatal("locate updated runner: ", exeErr)
 		}
 		log.Printf("restarting updated runner")
-		if exeErr := syscall.Exec(binary, os.Args, os.Environ()); exeErr != nil {
+		if exeErr := syscall.Exec(binary, os.Args, restartEnvironment(inheritedToken)); exeErr != nil {
 			log.Fatal("restart updated runner: ", exeErr)
 		}
 	} else if err != nil {
@@ -105,6 +105,31 @@ func parseLabels(raw string) []string {
 		}
 	}
 	return labels
+}
+
+// startupToken loads .env and returns the bootstrap token from the flag, the
+// environment or .env, with the variable removed from the environment: every
+// command the runner starts inherits os.Environ(), and the shared token
+// registers a platform runner. inherited is the value the process was started
+// with, which the update restart passes back.
+func startupToken(flagValue string) (token, inherited string) {
+	inherited = os.Getenv("AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN")
+	loadDotEnv()
+	token = firstNonEmpty(flagValue, os.Getenv("AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN"))
+	os.Unsetenv("AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN")
+	return token, inherited
+}
+
+// restartEnvironment is the environment the updated image starts with: the
+// token goes back only if this process was started with it, since the image
+// takes it again and has no other source. A -token flag travels in os.Args, a
+// .env file is read again from the same working directory.
+func restartEnvironment(inheritedToken string) []string {
+	env := os.Environ()
+	if inheritedToken != "" {
+		env = append(env, "AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN="+inheritedToken)
+	}
+	return env
 }
 
 func firstNonEmpty(values ...string) string {
